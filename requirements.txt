@@ -1,0 +1,6 @@
+# Only live mode needs these packages.
+numpy>=1.26,<3
+pyarrow>=16,<25
+tokenizers>=0.21,<0.24
+torch>=2.5,<3
+huggingface-hub>=0.30,<1

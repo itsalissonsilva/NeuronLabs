@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env*
+.ruff_cache/
+.pytest_cache/
+data/
+*.safetensors
+*.npz
+*.parquet
+*findings*.json
+.vscode/
+.idea/
+.DS_Store

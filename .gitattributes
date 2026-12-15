@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.png binary
+neuronlabs/sample.json -diff
+neuronlabs/web/map.json -diff

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NeuronLabs · Qwen3-1.7B</title>
+    <meta name="referrer" content="no-referrer" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap row">
+        <div class="menu">
+          <div class="brand">
+            <svg viewBox="0 0 36 36" aria-hidden="true">
+              <rect width="36" height="36" rx="10" fill="#123349" />
+              <path
+                d="M8 10 18 18 8 26M18 18 28 10M18 18 28 26"
+                fill="none"
+                stroke="#67dccc"
+                stroke-width="2"
+              />
+              <g fill="#81e8d8">
+                <circle cx="8" cy="10" r="3" />
+                <circle cx="8" cy="26" r="3" />
+                <circle cx="28" cy="10" r="3" />
+                <circle cx="28" cy="26" r="3" />
+              </g>
+              <circle cx="18" cy="18" r="4.5" fill="white" /></svg
+            >NeuronLabs
+          </div>
+          <nav class="nav">
+            <button data-tab="compare">Compare prompts</button
+            ><button data-tab="catalog">Catalog</button
+            ><button data-tab="galaxy">Semantic galaxy</button
+            ><button data-tab="neighborhood">Neighborhood</button
+            ><button data-tab="book">
+              Notebook <span id="count" class="badge">0</span>
+            </button>
+          </nav>
+        </div>
+        <div class="actions hide-small">
+          <span class="sub"
+            ><i class="dot"></i>Qwen3-1.7B · <span id="mode"></span></span
+          ><button data-action="methods">Methods</button>
+        </div>
+      </div>
+    </header>
+    <div class="wrap">
+      <div class="title row" id="heading"></div>
+      <div id="notice" role="alert"></div>
+      <main id="main">
+        <section id="left"></section>
+        <aside id="detail"></aside>
+      </main>
+      <footer class="row">
+        <small
+          >Qwen3-1.7B · 28 layers · <span id="size"></span> MLP neurons · Neuron
+          Lens catalog</small
+        ><button class="ghost" data-action="methods">
+          How to read the results
+        </button>
+      </footer>
+    </div>
+    <dialog></dialog>
+    <div id="flash" role="status" hidden></div>
+    <script src="/app.js" defer></script>
+  </body>
+</html>
