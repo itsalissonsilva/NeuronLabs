@@ -2,6 +2,8 @@
 
 A local workbench for investigating Qwen3-1.7B MLP neurons. Compare a minimal prompt pair, inspect a signed annotation, follow similar labels or weight connections, and save the evidence for a hypothesis.
 
+![Semantic galaxy with a signed neuron selected and its nearest annotations](docs/galaxy.png)
+
 ## Run the demo
 
 Use Python 3.10 or newer. The recorded demo runs offline with the standard library.

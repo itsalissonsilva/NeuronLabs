@@ -7,6 +7,7 @@ from . import PACKAGE, PAIRS
 from .validation import validate
 
 FILES = {
+    "/icon.svg": ("icon.svg", "image/svg+xml"),
     "/": ("index.html", "text/html"),
     "/styles.css": ("styles.css", "text/css"),
     "/app.js": ("app.js", "text/javascript"),
