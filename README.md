@@ -24,7 +24,17 @@ The launcher opens [127.0.0.1:8787](http://127.0.0.1:8787/). Use `--no-browser` 
 4. Choose **Try this neuron on two prompts** to keep it in the ranking. Switch the example to another pair to look for a counterexample.
 5. Choose **Save finding**. Write a testable label, record the evidence and save. **Notebook** can reopen a comparison or export the findings as JSON.
 
-**A result to reproduce in live mode.** Start with the France/Japan pair and keep the selection on the country tokens. Open `L23.n2947` and run the ablation. In our CPU run this neuron had the largest layer-scaled change. Zeroing it on the Japan prompt increased the probability of ` Tokyo` from 41.86% to 44.88%. The Paris probability stayed near 52.72%. Try changing the sentence structure before generalizing that result.
+**A result to reproduce in live mode.** Start with the France/Japan pair and keep the selection on the country tokens. Open `L23.n2947` and run the ablation. In a CPU run this neuron had the largest layer-scaled change. Zeroing it on the Japan prompt increased the probability of ` Tokyo` from 41.86% to 44.88%. The Paris probability stayed near 52.72%. Try changing the sentence structure before generalizing that result.
+
+### Follow a neuron across views
+
+Select **Track** in the comparison inspector to keep a neuron in the results when you change the prompts, token positions or layer. If the neuron falls outside the selected layer or the top 24, its row explains why it still appears.
+
+For example, track `L23.n2947` in the France/Japan comparison and filter to layer 0. Open **Semantic galaxy**. The map covers 291 neurons and excludes this one, so on the first visit the inspector opens at `L20.n4675`. You can follow a link in **Neighborhood** and choose **Return to comparison** to recover your previous selection. To compare the neighbor on the same prompts, choose **Try on these prompts** instead.
+
+In live mode, editing either prompt keeps the previous results visible. Run the edited pair or restore the original wording before saving a finding or running an ablation. When you reopen a finding, a saved ablation appears as a historical result.
+
+For the proposed desktop layout, see [Andrey’s interactive preview](docs/desktop.html) and [design notes](docs/ui-design.md). The preview is a separate offline file and keeps notes only until you close or refresh it.
 
 ## Choose a mode
 
@@ -100,9 +110,21 @@ The HTTP tests use an ephemeral loopback port and the bundled sample. Node is op
 | Tabs, inspector, notebook and map rendering | [web/](neuronlabs/web/) |
 | Offline regression tests | [tests/](tests/) |
 
-With live dependencies and assets installed, `python -m neuronlabs.build_sample` regenerates `neuronlabs/sample.json` from the three fixed pairs and existing map IDs. Review the diff before committing any fixture changes. The precomputed [map snapshot](neuronlabs/web/map.json) has a separate generation pipeline planned above.
+With live dependencies and assets installed, `python -m neuronlabs.build_sample` regenerates `neuronlabs/sample.json` from the three fixed pairs and existing map IDs. Review the diff before committing any fixture changes. The precomputed [map snapshot](neuronlabs/web/map.json) has a separate generation pipeline planned above. The [architecture proposal](docs/architecture.md) describes how to separate the measurement code from the application.
 
 For a pull request, keep one research workflow in scope. Include the test command and outcome, a screenshot for interface changes, and the prompt pair and expected result for measurement changes. Keep weights, private prompts and personal notebooks out of Git.
+
+### Optional browser checks
+
+The browser tests run against the recorded server and use a simulated live mode to check the prompt editing controls. They exercise selection, delayed responses, keyboard navigation and the map round trip. The keyboard check covers widths of 1280 and 800 pixels.
+
+```sh
+python -m pip install playwright
+python -m playwright install chromium
+python -m unittest discover -s tests/browser -v
+```
+
+If you already have Chromium or Chrome installed, set `CHROMIUM_PATH` to its executable and skip the browser download.
 
 ## Data and attribution
 

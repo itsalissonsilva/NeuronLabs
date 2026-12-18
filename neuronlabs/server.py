@@ -10,6 +10,8 @@ FILES = {
     "/icon.svg": ("icon.svg", "image/svg+xml"),
     "/": ("index.html", "text/html"),
     "/styles.css": ("styles.css", "text/css"),
+    "/api.js": ("api.js", "text/javascript"),
+    "/session.js": ("session.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
     "/map.json": ("map.json", "application/json"),
 }
@@ -44,6 +46,7 @@ class Handler(BaseHTTPRequestHandler):
                     app="NeuronLabs",
                     pairs=PAIRS,
                     mode=self.server.mode,
+                    device="cpu" if self.server.mode == "live" else None,
                     neurons=self.server.backend.neurons,
                     **self.server.backend.progress,
                 )

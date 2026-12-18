@@ -950,3 +950,29 @@ button.wire-row {
     display: none;
   }
 }
+
+#coverage {
+  padding: 10px 16px;
+  margin: 0 0 14px;
+  border-left: 3px solid var(--teal);
+  background: #eaf6f4;
+  color: #174746;
+  font-size: 14px;
+}
+.pinned .copy strong {
+  display: block;
+  font-size: 12px;
+  color: var(--teal);
+  margin-bottom: 4px;
+}
+#detail .neuron {
+  scroll-margin-top: 52px;
+}
+[data-action="return"] {
+  border-top: 1px solid #dce6ec;
+  border-radius: 0;
+  padding: 14px;
+}
+.result:focus-visible {
+  outline-offset: -3px;
+}

@@ -40,6 +40,9 @@ class Workbench(unittest.TestCase):
     def test_app(self):
         self.assertIn("app.js", self.call("/"))
         self.assertIn("createMaps", self.call("/app.js"))
+        self.assertIn("type=\"module\"", self.call("/"))
+        self.assertIn("export async function api", self.call("/api.js"))
+        self.assertIn("export class Comparison", self.call("/session.js"))
         self.assertIn(".nav", self.call("/styles.css"))
         info = self.call("/health")
         self.assertEqual(info["mode"], "demo")

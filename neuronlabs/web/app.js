@@ -1,3 +1,7 @@
+import { api } from "./api.js";
+import { Comparison } from "./session.js";
+
+const comparison = new Comparison();
 const $ = (s) => document.querySelector(s),
   all = (s) => Array.from(document.querySelectorAll(s));
 const esc = (x) =>
@@ -28,15 +32,7 @@ const keys = ["A", "B"],
   names = ["Geography", "Emotion", "Pronouns"];
 let page = "compare",
   pairs = [],
-  draft = [],
-  run = null,
-  pos = [],
-  rows = [],
   current = null,
-  metric = "relative",
-  layer = -1,
-  tests = {},
-  target = null,
   cat = { q: "apology", field: "both", layer: -1, skip: 0 },
   catalog = null,
   book = [],
@@ -63,21 +59,7 @@ function flash(msg) {
 function fail(e) {
   $("#notice").innerHTML = `<div class="err">${esc(e.message)}</div>`;
 }
-async function api(path, d) {
-  const r = await fetch(
-    "/" + path,
-    d
-      ? {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(d),
-        }
-      : {},
-  );
-  const v = await r.json();
-  if (!r.ok) throw Error(v.error || "Request failed");
-  return v;
-}
+
 function nav() {
   maps.stop();
   $("#left").onclick = null;
@@ -119,6 +101,7 @@ function setBusy(msg) {
   });
   const badge = $("#status");
   if (badge) badge.textContent = msg;
+  syncEvidence();
 }
 async function process(msg, fn) {
   if (busy) return;
@@ -151,13 +134,8 @@ function compareView() {
     `<select id="sample" aria-label="Load example">${opts([["", "Try an example…"], ...names.map((n, i) => [i, n])], "")}</select>`,
   );
   $("#left").innerHTML =
-    `<div class="card pad"><form id="pair">${keys.map((k, i) => `<label class="field"><span class="key ${i ? "b" : "a"}">${k}</span><textarea aria-label="Prompt ${k}" id="text${i}" rows="1" maxlength="1500" ${demo ? "readonly" : ""}>${esc(draft[i])}</textarea></label>`).join("")}<div class="row"><span id="dirty" class="sub">${hint()}</span><button type="submit" class="primary" id="run">▶ &nbsp; ${demo ? "Replay comparison" : "Run comparison"}</button></div></form><div id="status" role="status"></div></div><div id="results" class="card"></div>`;
-  const update = () => {
-    const dirty = run && draft.some((t, i) => t !== run.texts[i]);
-    $("#dirty").innerHTML = dirty
-      ? "<b>Edited · Results below are from the previous run.</b>"
-      : hint();
-  };
+    `<div class="card pad"><form id="pair">${keys.map((k, i) => `<label class="field"><span class="key ${i ? "b" : "a"}">${k}</span><textarea aria-label="Prompt ${k}" id="text${i}" rows="1" maxlength="1500" ${demo ? "readonly" : ""}>${esc(comparison.draft[i])}</textarea></label>`).join("")}<div class="row"><span id="dirty" class="sub">${hint()}</span><button type="submit" class="primary" id="run">▶ &nbsp; ${demo ? "Replay comparison" : "Run comparison"}</button></div></form><div id="status" role="status"></div></div><div id="results" class="card"></div>`;
+
   keys.forEach((_, i) => {
     const field = $("#text" + i);
     function resize() {
@@ -165,9 +143,9 @@ function compareView() {
       field.style.height = Math.min(175, field.scrollHeight + 3) + "px";
     }
     field.oninput = () => {
-      draft[i] = field.value;
+      comparison.draft[i] = field.value;
       resize();
-      update();
+      syncEvidence();
     };
     field.onkeydown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
@@ -179,7 +157,7 @@ function compareView() {
   });
   $("#sample").onchange = (e) => {
     if (e.target.value !== "") {
-      draft = [...pairs[+e.target.value]];
+      comparison.draft = [...pairs[+e.target.value]];
       compareView();
       execute();
     }
@@ -188,80 +166,94 @@ function compareView() {
     e.preventDefault();
     execute();
   };
-  update();
-  if (run) {
+  syncEvidence();
+  if (comparison.run) {
     renderRows();
     if (current) inspector();
   } else
-    $("#results").innerHTML = target
+    $("#results").innerHTML = comparison.target
       ? '<div class="empty">Tracking <b>' +
-        esc(target) +
+        esc(comparison.target) +
         "</b>. Change the highlighted wording in B, then run the comparison.</div>"
       : '<div class="empty">Loading the measured example…</div>';
 }
 async function execute() {
-  const cached = demo && pairs.some((p) => p.every((x, i) => x === draft[i]));
+  const cached =
+    demo && pairs.some((p) => p.every((x, i) => x === comparison.draft[i]));
   await process(
     cached ? "Loading example…" : "Running Qwen locally…",
     async () => {
-      const data = await api("compare", { texts: draft, target });
-      run = data.run;
-      pos = run.positions.slice();
+      const data = await api("compare", {
+        texts: comparison.draft,
+        target: comparison.target,
+      });
+      comparison.accept(data);
       loadedExample = cached;
-      rows = data.rows;
-      layer = -1;
-      metric = "relative";
       current = null;
-      $("#dirty").textContent = hint();
+      $("#detail").replaceChildren();
       renderRows();
-      await inspect(rows.find((r) => r.id === target) || rows[0]);
+      await inspect(chosenRow());
     },
   );
 }
+function chosenRow() {
+  return (
+    comparison.rows.find((r) => r.id === comparison.target) ||
+    comparison.rows[0]
+  );
+}
+function syncEvidence() {
+  if (page !== "compare") return;
+  const { dirty, pending } = comparison;
+  const hintBox = $("#dirty");
+  if (hintBox)
+    hintBox.textContent = dirty
+      ? "Results belong to the previous prompts. Run the edits or restore the original text before saving or testing."
+      : hint();
+  for (const button of all('[data-action="save"], [data-action="test"]'))
+    button.disabled = busy || dirty || !!pending;
+  for (const button of all('[data-row], [data-pole], [data-action="pin"]'))
+    button.disabled = busy || !!pending;
+  $("#results")?.setAttribute("aria-busy", String(!!pending));
+}
 function testKey() {
-  return [run.uid, current.id, ...pos].join(":");
+  return comparison.effectKey(current.id);
 }
 function tokens() {
   return keys
     .map(
       (k, i) =>
-        `<div class="tokenline" style="--t:var(--${i ? "b" : "a"})"><span class="key ${i ? "b" : "a"}">${k}</span>${run.tokens[i].map((t, j) => `<button class="tok ${pos[i] === j ? "chosen" : ""}" aria-pressed="${pos[i] === j}" data-token="${i},${j}" title="Position ${j} · Token ${run.tokenIds[i][j]}">${tok(t)}</button>`).join("")}<div class="next">→ <strong>${tok(run.pred[i].token)}</strong>${pct(run.pred[i].prob)}</div></div>`,
+        `<div class="tokenline" style="--t:var(--${i ? "b" : "a"})"><span class="key ${i ? "b" : "a"}">${k}</span>${comparison.run.tokens[i].map((t, j) => `<button class="tok ${comparison.pos[i] === j ? "chosen" : ""}" aria-pressed="${comparison.pos[i] === j}" data-token="${i},${j}" title="${esc(JSON.stringify(t))} · Position ${j} · Token ${comparison.run.tokenIds[i][j]}">${tok(t)}</button>`).join("")}<div class="next">→ <strong>${tok(comparison.run.pred[i].token)}</strong>${pct(comparison.run.pred[i].prob)}</div></div>`,
     )
     .join("");
 }
 function renderRows() {
-  const max = Math.max(...rows.map((r) => Math.abs(r.score)), 1e-9);
+  const max = Math.max(...comparison.rows.map((r) => Math.abs(r.score)), 1e-9);
   $("#results").innerHTML =
-    `<div class="pad"><div class="row"><h2>Select a token in each prompt</h2><span class="chip">${loadedExample ? "Saved example" : "Local run"}</span></div><p class="sub">Each arrow shows the model’s next prediction for the full prompt.</p>${tokens()}</div>
- <div class="headrow divider"><div class="row"><h2>What changed?</h2><div class="menu">${layerSelect("layer", layer)}<select id="metric" aria-label="Ranking method" class="compact">${opts(
+    `<div class="pad"><div class="row"><h2>Select a token in each prompt</h2><span class="chip">${loadedExample ? `Recorded · ${count} neurons` : `Live · ${count.toLocaleString()} neurons`}</span></div><p class="sub">Each arrow shows the model’s next prediction for the full prompt.</p>${tokens()}</div>
+ <div class="headrow divider"><div class="row"><h2>What changed?</h2><div class="menu">${layerSelect("layer", comparison.layer)}<select id="metric" aria-label="Ranking method" class="compact">${opts(
    [
      ["relative", "Layer-scaled Δ"],
      ["raw", "Raw Δ"],
    ],
-   metric,
+   comparison.metric,
  )}</select></div></div>
- <p class="sub">${rows.every((r) => r.score === 0) ? "No activation difference at these positions. Try a later token." : "Largest absolute differences"} · <span style="color:var(--a)">A higher</span> / <span style="color:var(--b)">B higher</span> · Select a neuron for evidence.</p>
- ${target ? `<div class="row"><span class="chip">Tracking ${esc(target)}</span><button class="ghost" data-action="untrack">Clear</button></div>` : ""}</div>
- <div class="result h"><span>Neuron</span><span class="copy">Fires on · catalog label</span><span style="text-align:right">${metric === "relative" ? "Scaled" : "Raw"} A − B</span></div>` +
-    rows
+ <p class="sub">${comparison.rows.every((r) => r.score === 0) ? "No activation difference at these positions. Try a later token." : "Largest absolute differences"} · <span style="color:var(--a)">A higher</span> / <span style="color:var(--b)">B higher</span> · Select a neuron for evidence.</p>
+ ${comparison.target ? `<div class="row"><span class="chip">Tracking ${esc(comparison.target)}</span><button class="ghost" data-action="untrack">Clear</button></div>` : ""}</div>
+ <div class="result h"><span>Neuron</span><span class="copy">Fires on · catalog label</span><span style="text-align:right">${comparison.metric === "relative" ? "Scaled" : "Raw"} A − B</span></div>` +
+    comparison.rows
       .map(
         (r, i) =>
-          `<button class="result" data-row="${i}"><b>${r.id} ${sign(r.pole)}</b><span class="copy">${esc(r.fires)}</span><span class="plot"><span class="track"><i style="width:${(50 * Math.abs(r.score)) / max}%;${r.score >= 0 ? "left" : "right"}:50%;background:var(--${r.score >= 0 ? "a" : "b"})"></i></span>${fmt(r.score)}</span></button>`,
+          `<button class="result${comparison.pinReason(r) ? " pinned" : ""}" data-row="${i}"><b>${r.id} ${sign(r.pole)}</b><span class="copy">${comparison.pinReason(r) ? `<strong>Tracked · ${comparison.pinReason(r)}</strong>` : ""}${esc(r.fires)}</span><span class="plot"><span class="track"><i style="width:${(50 * Math.abs(r.score)) / max}%;${r.score >= 0 ? "left" : "right"}:50%;background:var(--${r.score >= 0 ? "a" : "b"})"></i></span>${fmt(r.score)}</span></button>`,
       )
       .join("");
-  $("#layer").onchange = (e) => {
-    layer = +e.target.value;
-    target = null;
-    rerank();
-  };
-  $("#metric").onchange = (e) => {
-    metric = e.target.value;
-    rerank();
-  };
+  $("#layer").onchange = (e) => rerank({ layer: +e.target.value });
+  $("#metric").onchange = (e) => rerank({ metric: e.target.value });
   selectedRow();
+  syncEvidence();
 }
 function selectedRow() {
-  const source = page === "compare" ? rows : catalog?.rows || [];
+  const source = page === "compare" ? comparison.rows : catalog?.rows || [];
   all("[data-row]").forEach((b) => {
     const r = source[b.dataset.row],
       ok =
@@ -270,22 +262,30 @@ function selectedRow() {
     b.setAttribute("aria-pressed", ok);
   });
 }
-async function rerank() {
+async function rerank(changes, preferred = null) {
+  const query = comparison.request(changes);
   const id = ++seq;
+  const focused = document.activeElement;
+  const focusSelector = focused.dataset.token
+    ? `[data-token="${focused.dataset.token}"]`
+    : ["metric", "layer"].includes(focused.id)
+      ? "#" + focused.id
+      : null;
+  $("#notice").replaceChildren();
+  syncEvidence();
   try {
-    const data = await api("rank", {
-      uid: run.uid,
-      pos,
-      layer,
-      metric,
-      target,
-    });
-    if (id !== seq) return;
-    rows = data;
+    const result = await api("rank", query);
+    if (id !== seq || !comparison.commit(query, result)) return;
+    current = null;
+    $("#detail").replaceChildren();
     renderRows();
-    await inspect(rows.find((r) => r.id === target) || rows[0]);
+    if (focusSelector) $(focusSelector)?.focus({ preventScroll: true });
+    await inspect(preferred || chosenRow());
   } catch (e) {
-    if (id === seq) fail(e);
+    if (id !== seq) return;
+    comparison.pending = null;
+    renderRows();
+    fail(e);
   }
 }
 function chart() {
@@ -313,15 +313,15 @@ function chart() {
     a
       .map(
         (vs, k) =>
-          `<g style="color:var(--${k ? "b" : "a"})"><polyline points="${vs.map((v, i) => x(i, k) + "," + y(v)).join(" ")}" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round"/>${vs.map((v, i) => `<circle cx="${x(i, k)}" cy="${y(v)}" r="${pos[k] === i ? 5 : 2.3}" fill="currentColor" stroke="white"><title>${keys[k]} · ${tok(run.tokens[k][i])} · ${fmt(v, 4)}</title></circle>`).join("")}</g>`,
+          `<g style="color:var(--${k ? "b" : "a"})"><polyline points="${vs.map((v, i) => x(i, k) + "," + y(v)).join(" ")}" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round"/>${vs.map((v, i) => `<circle cx="${x(i, k)}" cy="${y(v)}" r="${comparison.pos[k] === i ? 5 : 2.3}" fill="currentColor" stroke="white"><title>${keys[k]} · ${tok(comparison.run.tokens[k][i])} · ${fmt(v, 4)}</title></circle>`).join("")}</g>`,
       )
       .join("") +
     (a[0].length === a[1].length && a[0].length <= 8
       ? a[0]
           .map((_, i) =>
-            run.tokens[0][i] === run.tokens[1][i]
-              ? `<text x="${x(i, 0)}" y="118" fill="#57697a" text-anchor="middle" font-size="10.5">${shortToken(run.tokens[0][i])}</text>`
-              : run.tokens
+            comparison.run.tokens[0][i] === comparison.run.tokens[1][i]
+              ? `<text x="${x(i, 0)}" y="118" fill="#57697a" text-anchor="middle" font-size="10.5">${shortToken(comparison.run.tokens[0][i])}</text>`
+              : comparison.run.tokens
                   .map(
                     (ts, k) =>
                       `<text x="${x(i, 0)}" y="${116 + 13 * k}" fill="var(--${k ? "b" : "a"})" text-anchor="middle" font-size="10.5">${shortToken(ts[i])}</text>`,
@@ -348,30 +348,45 @@ function effect(test) {
 }
 async function inspect(r, mobile = false) {
   const id = ++seq;
-  const c = await api("detail", {
-    id: r.id,
-    pole: r.pole,
-    uid: page === "compare" ? run.uid : null,
-  });
-  if (id !== seq) return;
+  const uid = page === "compare" ? comparison.run.uid : null;
+  let c;
+  try {
+    c = await api("detail", { id: r.id, pole: r.pole, uid });
+  } catch (error) {
+    if (id === seq) fail(error);
+    return;
+  }
+  if (id !== seq || (uid && uid !== comparison.run?.uid)) return;
+  if (uid && !c.trace) {
+    fail(
+      Error(
+        "This comparison expired. Run the prompts again to refresh the trace.",
+      ),
+    );
+    return;
+  }
   current = c;
   selectedRow();
   inspector();
   if (maps.active()) maps.commitFocus(c);
-  if (mobile && matchMedia("(max-width:900px)").matches)
-    $("#detail").scrollIntoView({ behavior: "smooth" });
+  if (mobile && matchMedia("(max-width:900px)").matches) $(".neuron").focus();
 }
 function inspector() {
   const c = current,
     isRun = page === "compare",
     clips = contexts(c),
-    test = isRun ? tests[testKey()] : null;
+    test = isRun ? comparison.effects.get(testKey()) : null,
+    historical =
+      isRun && comparison.savedEffect?.key === testKey()
+        ? comparison.savedEffect.result
+        : null;
   const review = book.find(
     (n) => n.record.id === c.id && n.record.pole === c.pole,
   );
   $("#detail").innerHTML =
     `<button class="ghost" id="back" data-action="back">↑ Back to results</button><div class="card">
- <div class="pad"><div class="row"><span class="neuron">${c.id}</span><button data-action="save" class="primary">＋ Save finding</button></div>
+ <div class="pad"><div class="row"><h2 tabindex="-1" class="neuron">${c.id}</h2>
+ <div class="actions">${isRun ? `<button data-action="pin" aria-pressed="${comparison.target === c.id}">${comparison.target === c.id ? "Untrack" : "Track"}</button>` : ""}<button data-action="save" class="primary">＋ Save finding</button></div></div>
  <div class="gap"></div><div class="row"><div class="segs">${[1, -1].map((p) => `<button class="${p === c.pole ? "on" : ""}" data-pole="${p}">${p === 1 ? "+ Positive" : "− Negative"}</button>`).join("")}</div><small>Catalog pole</small></div>
  ${review ? `<div class="gap"></div><button class="ghost" data-entry="${review.key}">Your label · ${esc(review.name)}</button>` : ""}
  <div class="gap2"></div><div class="row"><h3>Fires on</h3><small>${Math.round(c.fires_conf * 100)}% label confidence</small></div><p class="label">${esc(c.fires)}</p>
@@ -379,10 +394,11 @@ function inspector() {
  ${
    isRun && c.trace
      ? `<div class="divider pad"><div class="row"><h3>Activation by token</h3><small>Raw values · both signs</small></div><div class="gap"></div>
- <div class="actions">${keys.map((k, i) => `<span class="badge ${i ? "b" : "a"}">${k} · ${tok(run.tokens[i][pos[i]])} &nbsp; ${fmt(c.trace[i][pos[i]])}</span>`).join("")}</div>${chart()}
- <div class="gap"></div>${demo ? "" : test ? effect(test) : `<button class="full" data-action="test">Test with ${c.id} switched off →</button>`}
+ <div class="actions">${keys.map((k, i) => `<span class="badge ${i ? "b" : "a"}">${k} · ${tok(comparison.run.tokens[i][comparison.pos[i]])} &nbsp; ${fmt(c.trace[i][comparison.pos[i]])}</span>`).join("")}</div>${chart()}
+ <div class="gap"></div>
+ ${historical && !test ? `<details><summary>Saved ablation · Historical result</summary>${effect(historical)}</details>` : ""}${demo ? "" : test ? effect(test) : `<button class="full" data-action="test">Test with ${c.id} switched off →</button>`}
  <p class="sub" style="margin-top:7px">${demo ? "Ablation requires live mode." : test ? "Zeroed only at the two selected positions." : "Measure how much it changes each next-token prediction."}</p></div>`
-     : `<div class="divider pad"><button class="full" data-action="track">Try this neuron on two prompts →</button></div>`
+     : `<div class="divider pad"><button class="full" data-action="track">${comparison.run ? "Try on these prompts" : "Try this neuron on two prompts"} →</button></div>`
  }
  <div class="divider pad"><div class="row"><h3>Examples from the catalog</h3><small>Firing token highlighted</small></div>${page === "catalog" && clips.length ? '<button class="ghost" data-action="example">Build a prompt pair from the first example →</button>' : ""}${clips.slice(0, 2).join("") || `<p>${demo ? "Catalog excerpts are available in live mode." : "No examples available."}</p>`}${clips.length > 2 ? `<details><summary>Show ${clips.length - 2} more</summary>${clips.slice(2).join("")}</details>` : ""}
  </div></div>`;
@@ -398,20 +414,34 @@ function inspector() {
         : '<button class="ghost" data-map-open="neighborhood">View neighborhood →</button>');
     $("#detail .card").append(links);
   }
+  if (!isRun && comparison.run) {
+    const back = document.createElement("button");
+    back.className = "full ghost";
+    back.dataset.action = "return";
+    back.textContent =
+      "← Return to comparison" +
+      (comparison.record ? " · " + comparison.record.id : "");
+    $("#detail .card").append(back);
+  }
+  syncEvidence();
 }
-let compareRecord = null,
-  catRecord = null;
+let catRecord = null;
 async function go(which) {
   const previous =
     page === "book" ? book.find((n) => n.key === focusId)?.record : current;
-  if (page === "compare") compareRecord = current;
+  if (page === "compare") {
+    comparison.record = current;
+    comparison.scroll = window.scrollY;
+    comparison.pending = null;
+  }
   if (page === "catalog") catRecord = current;
   page = which;
   if (maps.active()) return maps.open(previous);
   if (page === "compare") {
-    current = compareRecord;
+    current = comparison.record;
     compareView();
-    if (!run && !target) await execute();
+    window.scrollTo(0, comparison.scroll);
+    if (!comparison.run && !comparison.target) await execute();
   } else if (page === "catalog") {
     current = catRecord;
     catalogView();
@@ -505,16 +535,16 @@ function capture() {
         : "Comparison",
   };
   if (page === "compare") {
-    const { texts, tokens, tokenIds, pred } = run;
+    const { texts, tokens, tokenIds, pred } = comparison.run;
     snapshot.comparison = {
       texts,
       tokens,
       tokenIds,
       pred,
-      positions: pos.slice(),
-      ablation: tests[testKey()] || null,
-      metric,
-      layer,
+      positions: comparison.pos.slice(),
+      ablation: comparison.effects.get(testKey()) || null,
+      metric: comparison.metric,
+      layer: comparison.layer,
       rawInputs: true,
     };
   }
@@ -603,15 +633,13 @@ function bookView() {
     $("#detail").innerHTML =
       `<div class="card pad"><div class="row"><h2>${label(c)}</h2><span class="chip">${n.verdict}</span></div><div class="gap"></div><h2>${esc(n.name)}</h2><p class="note">${esc(n.note)}</p>
   <div class="gap2"></div><h3>Original catalog label</h3><p>${esc(c.fires)}</p><div class="gap"></div>
-  ${p ? keys.map((k, i) => `<div class="box"><b>${k}</b> &nbsp;${esc(p.texts[i])}<br><small>Token ${p.positions[i]} · ${tok(p.tokens[i][p.positions[i]])} · Activation ${fmt(c.trace[i][p.positions[i]], 4)}</small></div><div class="gap"></div>`).join("") + (p.ablation ? effect(p.ablation) : "") : contexts(c).slice(0, 3).join("")}
+  ${p ? keys.map((k, i) => `<div class="box"><b>${k}</b> &nbsp;${esc(p.texts[i])}<br><small>Token ${p.positions[i]} · ${tok(p.tokens[i][p.positions[i]])} · Activation ${fmt(c.trace[i][p.positions[i]], 4)}</small></div><div class="gap"></div>`).join("") + (p.ablation ? "<h3>Saved ablation</h3>" + effect(p.ablation) : "") : contexts(c).slice(0, 3).join("")}
   <div class="gap2"></div><button class="primary full" data-action="restore">${p ? "Reopen comparison" : "Try on two prompts"} →</button><div class="gap"></div><div class="row"><button data-action="edit">Edit finding</button><button class="ghost" data-action="remove">Remove</button></div></div>`;
   };
   $("#filter").oninput = show;
   show();
 }
 async function track(record, restore) {
-  target = record.id;
-  catRecord = page === "catalog" ? current : catRecord;
   const snapshot = restore?.comparison;
   if (
     demo &&
@@ -619,38 +647,50 @@ async function track(record, restore) {
     !pairs.some((p) => p.every((t, i) => t === snapshot.texts[i]))
   ) {
     flash("Reopen this custom pair in live mode.");
-    target = null;
     return;
   }
-  if (snapshot) draft = [...snapshot.texts];
-  else if (run) draft = [...run.texts];
+  if (page === "catalog") catRecord = current;
+  if (snapshot) comparison.draft = [...snapshot.texts];
   current = null;
   page = "compare";
+  if (!comparison.run) comparison.target = record.id;
   compareView();
-  if (snapshot || !run || !draft.every((x, i) => x === run.texts[i]))
+  if (!comparison.run || snapshot) {
     await execute();
-  if (!run || !draft.every((x, i) => x === run.texts[i])) return;
-  if (snapshot) pos = [...snapshot.positions];
-  layer = -1;
-  metric = snapshot?.metric || "relative";
-  await rerank();
-  await inspect(record);
-  if (!demo && snapshot?.ablation) {
-    tests[testKey()] = snapshot.ablation;
+    if (!comparison.run || comparison.dirty) return;
+  }
+  const changes = { target: record.id };
+  if (snapshot) {
+    if (
+      JSON.stringify(snapshot.tokenIds) !==
+      JSON.stringify(comparison.run.tokenIds)
+    ) {
+      fail(
+        Error(
+          "The token IDs changed. Check the positions before reusing this finding.",
+        ),
+      );
+      return;
+    }
+    changes.pos = [...snapshot.positions];
+    changes.layer = snapshot.layer ?? -1;
+    changes.metric = snapshot.metric;
+  }
+  await rerank(changes, record);
+  if (page !== "compare" || current?.id !== record.id || comparison.pending)
+    return;
+  if (snapshot?.ablation) {
+    comparison.savedEffect = { key: testKey(), result: snapshot.ablation };
     inspector();
   }
   window.scrollTo(0, 0);
-  flash(
-    "Tracking " +
-      record.id +
-      (demo ? "" : " · Edit either prompt to test it again"),
-  );
+  flash("Tracking " + record.id);
 }
 function testDialog() {
   modal(
     "Test one neuron",
     `<p>Switch off <b>${current.id}</b> at the selected position in each prompt. Compare the probability of the original next token before and after the change.</p><div class="gap2"></div>
- ${keys.map((k, i) => `<div class="box"><span class="key ${i ? "b" : "a"}">${k}</span> ${run.tokens[i].map((t, j) => (j === pos[i] ? `<mark>${esc(t)}</mark>` : esc(t))).join("")} → <strong>${tok(run.pred[i].token)}</strong></div><div class="gap"></div>`).join("")}
+ ${keys.map((k, i) => `<div class="box"><span class="key ${i ? "b" : "a"}">${k}</span> ${comparison.run.tokens[i].map((t, j) => (j === comparison.pos[i] ? `<mark>${esc(t)}</mark>` : esc(t))).join("")} → <strong>${tok(comparison.run.pred[i].token)}</strong></div><div class="gap"></div>`).join("")}
  <small>Runs two controls and two edited passes locally. This can take several minutes on CPU. The original weights stay unchanged.</small><div class="gap"></div>
  <button class="primary full" data-action="ablate">Run ablation</button>`,
   );
@@ -663,7 +703,12 @@ async function test() {
     const btn = $('[data-action="test"]');
     btn.textContent = "Measuring next-token changes…";
     try {
-      tests[k] = await api("ablate", { uid: run.uid, id, pos });
+      const result = await api("ablate", {
+        uid: comparison.run.uid,
+        id,
+        pos: comparison.pos,
+      });
+      comparison.effects.set(k, result);
     } finally {
       inspector();
     }
@@ -689,12 +734,13 @@ document.addEventListener("click", async (e) => {
     if (d.tab) return await go(d.tab);
     if (d.token) {
       const [i, j] = d.token.split(",").map(Number);
-      pos[i] = j;
-      return await rerank();
+      const positions = [...(comparison.pending || comparison).pos];
+      positions[i] = j;
+      return await rerank({ pos: positions });
     }
     if (d.row != null)
       return await inspect(
-        (page === "catalog" ? catalog.rows : rows)[+d.row],
+        (page === "catalog" ? catalog.rows : comparison.rows)[+d.row],
         true,
       );
     if (d.pole) return await inspect({ id: current.id, pole: +d.pole });
@@ -711,9 +757,15 @@ document.addEventListener("click", async (e) => {
     }
     const find = () => book.find((n) => n.key === focusId);
     switch (d.action) {
+      case "return":
+        return await go("compare");
+      case "pin":
+        return await rerank(
+          { target: comparison.target === current.id ? null : current.id },
+          current,
+        );
       case "untrack":
-        target = null;
-        return await rerank();
+        return await rerank({ target: null });
       case "methods":
         methods();
         break;
@@ -740,12 +792,12 @@ document.addEventListener("click", async (e) => {
           return;
         }
         const txt = sample.replace("⟦", "").replace("⟧", "");
-        target = current.id;
+        comparison.target = current.id;
         catRecord = current;
-        draft = [txt, txt];
-        run = null;
+        comparison.draft = [txt, txt];
+        comparison.run = null;
         current = null;
-        compareRecord = null;
+        comparison.record = null;
         page = "compare";
         compareView();
         const field = $("#text1");
@@ -775,7 +827,7 @@ document.addEventListener("click", async (e) => {
       case "ablate":
         return await test();
       case "back":
-        $("#results").scrollIntoView({ behavior: "smooth" });
+        ($("[data-row].sel") || $("#map-id") || $("[data-row]"))?.focus();
         break;
       case "export":
         saveFile();
@@ -784,6 +836,21 @@ document.addEventListener("click", async (e) => {
   } catch (err) {
     fail(err);
   }
+});
+document.addEventListener("keydown", (e) => {
+  if (
+    !e.target.matches("[data-row]") ||
+    !["ArrowUp", "ArrowDown"].includes(e.key)
+  )
+    return;
+  e.preventDefault();
+  const list = all("[data-row]");
+  const next = list[list.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1)];
+  if (!next) return;
+  next.focus();
+  inspect(
+    (page === "catalog" ? catalog.rows : comparison.rows)[+next.dataset.row],
+  );
 });
 function createMaps(data) {
   const { ids, labels, links, pos: xy, near } = data;
@@ -911,6 +978,14 @@ function createMaps(data) {
         : "Follow direct weight links across layers in the 291-neuron sample. Choose a neighbor to recenter.",
       controls(),
     );
+    if (r && i < 0) {
+      const note = document.createElement("p");
+      note.id = "coverage";
+      note.setAttribute("role", "status");
+      note.textContent = `${r.id} is outside the 291 mapped neurons. Opening at ${ids[focus >> 1]}. Your comparison is unchanged.`;
+      $("#notice").append(note);
+    }
+    window.scrollTo(0, 0);
     $("#map-id").onchange = (e) => pick(+e.target.value * 2 + (focus % 2));
     $(".map-jump").onclick = () =>
       $("#detail").scrollIntoView({ behavior: "smooth" });
@@ -1199,14 +1274,19 @@ const hint = () =>
     ? "Recorded prompts · Switch pairs with the example menu"
     : "Up to 64 tokens per prompt · Ctrl + Enter to run";
 async function start() {
+  const tabs = all("header [data-tab]");
+  for (const tab of tabs) tab.disabled = true;
   const [info, mapData] = await Promise.all([api("health"), api("map.json")]);
   maps = createMaps(mapData);
   demo = info.mode === "demo";
   count = info.neurons;
-  $("#mode").textContent = demo ? "Recorded demo" : "Live CPU";
+  $("#mode").textContent = demo
+    ? "Recorded demo"
+    : "Live · " + info.device.toUpperCase();
   $("#size").textContent = count.toLocaleString();
   pairs = info.pairs;
-  draft = pairs[0].slice();
+  comparison.draft = pairs[0].slice();
+  for (const tab of tabs) tab.disabled = false;
   const tab = location.hash.slice(1);
   if (["galaxy", "neighborhood", "book", "catalog"].includes(tab))
     return await go(tab);
